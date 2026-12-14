@@ -14,6 +14,8 @@ from convert import parse
 
 REQUIRED_COLUMNS = ["Date", "User", "Message"]
 ENCODINGS = ["utf-8-sig", "utf-8", "cp949"]
+# 파일을 업로드하지 않았을 때 기본으로 분석할 대화 파일 (app.py와 같은 폴더)
+DEFAULT_FILE = Path(__file__).parent / "KakaoTalk_20261214_0941_30_181_group.txt"
 
 st.set_page_config(page_title="카카오톡 대화 분석기", page_icon="💬", layout="wide")
 
@@ -29,10 +31,10 @@ def decode(raw: bytes) -> str:
     raise ValueError("파일 인코딩을 확인할 수 없습니다. (UTF-8 또는 CP949만 지원)")
 
 
-def load_file(uploaded_file) -> pd.DataFrame:
-    """업로드된 txt(카카오톡 대화) 또는 csv 파일을 DataFrame으로 변환한다."""
-    text = decode(uploaded_file.getvalue())
-    if uploaded_file.name.lower().endswith(".csv"):
+def load_file(name: str, raw: bytes) -> pd.DataFrame:
+    """txt(카카오톡 대화) 또는 csv 파일 내용을 DataFrame으로 변환한다."""
+    text = decode(raw)
+    if name.lower().endswith(".csv"):
         from io import StringIO
 
         return pd.read_csv(StringIO(text))
@@ -53,10 +55,20 @@ with st.sidebar:
         help="카카오톡 대화 내보내기 txt 파일 또는 Date, User, Message 칼럼이 있는 CSV 파일",
     )
 
-df = None
+# 업로드한 파일이 있으면 그 파일을, 없으면 서버에 있는 기본 파일(DEFAULT_FILE)을 분석한다.
+using_default = False
 if uploaded_file is not None:
+    source_name, source_bytes = uploaded_file.name, uploaded_file.getvalue()
+elif DEFAULT_FILE.exists():
+    source_name, source_bytes = DEFAULT_FILE.name, DEFAULT_FILE.read_bytes()
+    using_default = True
+else:
+    source_name = source_bytes = None
+
+df = None
+if source_bytes is not None:
     try:
-        df = load_file(uploaded_file)
+        df = load_file(source_name, source_bytes)
     except Exception as e:
         st.sidebar.error(f"파일을 불러오는 중 오류가 발생했습니다: {e}")
     else:
@@ -75,7 +87,10 @@ if uploaded_file is not None:
 
 with st.sidebar:
     if df is not None:
-        st.success(f"'{uploaded_file.name}' 파일을 불러왔습니다.")
+        if using_default:
+            st.info(f"📌 기본 파일 '{source_name}'을(를) 분석 중입니다. 다른 파일을 올리면 그 파일로 바뀝니다.")
+        else:
+            st.success(f"'{source_name}' 파일을 불러왔습니다.")
         st.subheader("ℹ️ 기본 정보")
 
         sidebar_users = df["User"].dropna().astype(str).unique().tolist()
@@ -113,7 +128,7 @@ CSV 파일은 `Date`, `User`, `Message` 칼럼이 필요합니다.
         )
 
 if df is None:
-    if uploaded_file is None:
+    if source_bytes is None:
         st.info("👈 왼쪽 사이드바에서 카카오톡 대화 파일을 업로드해 주세요.")
     st.stop()
 
